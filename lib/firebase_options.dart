@@ -3,17 +3,7 @@
 import 'package:firebase_core/firebase_core.dart' show FirebaseOptions;
 import 'package:flutter/foundation.dart'
     show defaultTargetPlatform, kIsWeb, TargetPlatform;
-
-/// Default [FirebaseOptions] for use with your Firebase apps.
-///
-/// Example:
-/// ```dart
-/// import 'firebase_options.dart';
-/// // ...
-/// await Firebase.initializeApp(
-///   options: DefaultFirebaseOptions.currentPlatform,
-/// );
-/// ```
+/// Default [FirebaseOptions] for use with Firebase apps.
 class DefaultFirebaseOptions {
   static FirebaseOptions get currentPlatform {
     if (kIsWeb) {
@@ -25,22 +15,22 @@ class DefaultFirebaseOptions {
       case TargetPlatform.iOS:
         throw UnsupportedError(
           'DefaultFirebaseOptions have not been configured for ios - '
-          'you can reconfigure this by running the FlutterFire CLI again.',
+              'you can reconfigure this by running the FlutterFire CLI again.',
         );
       case TargetPlatform.macOS:
         throw UnsupportedError(
           'DefaultFirebaseOptions have not been configured for macos - '
-          'you can reconfigure this by running the FlutterFire CLI again.',
+              'you can reconfigure this by running the FlutterFire CLI again.',
         );
       case TargetPlatform.windows:
         throw UnsupportedError(
           'DefaultFirebaseOptions have not been configured for windows - '
-          'you can reconfigure this by running the FlutterFire CLI again.',
+              'you can reconfigure this by running the FlutterFire CLI again.',
         );
       case TargetPlatform.linux:
         throw UnsupportedError(
           'DefaultFirebaseOptions have not been configured for linux - '
-          'you can reconfigure this by running the FlutterFire CLI again.',
+              'you can reconfigure this by running the FlutterFire CLI again.',
         );
       default:
         throw UnsupportedError(
@@ -48,7 +38,7 @@ class DefaultFirebaseOptions {
         );
     }
   }
-
+  // ANDROID CONFIGURATION
   static const FirebaseOptions android = FirebaseOptions(
     apiKey: 'AIzaSyDJQaYF8LwqoE_Zne4l7tB6Emnwzs_kQtc',
     appId: '1:803092357329:android:b57db718f17598eb5765f0',
@@ -56,15 +46,15 @@ class DefaultFirebaseOptions {
     projectId: 'campusmart-a9735',
     storageBucket: 'campusmart-a9735.firebasestorage.app',
   );
-
+  // WEB CONFIGURATION
   static const FirebaseOptions web = FirebaseOptions(
     apiKey: 'AIzaSyBVxJK0rqq5AlbpuB5Z69DbzBIdFNL17so',
     appId: '1:803092357329:web:3212ce07a0b10e725765f0',
     messagingSenderId: '803092357329',
     projectId: 'campusmart-a9735',
-    authDomain: 'campusmart-a9735.firebaseapp.com',
+    // Custom domain for Firebase Authentication
+    authDomain: 'app.campusova.in',
     storageBucket: 'campusmart-a9735.firebasestorage.app',
     measurementId: 'G-WKSVD68MB3',
   );
-
 }

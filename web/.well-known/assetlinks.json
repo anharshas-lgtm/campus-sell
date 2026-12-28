@@ -1,0 +1,14 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.company.campusmart",
+      "sha256_cert_fingerprints": [
+        "EF:E3:70:01:AB:11:5A:3B:80:04:BF:65:40:F2:51:C8:CC:0C:73:4D:50:F8:D4:79:BA:72:33:F4:80:0C:B4:38"
+      ]
+    }
+  }
+]

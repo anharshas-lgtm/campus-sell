@@ -2,6 +2,8 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';           // ← add this
 import 'package:google_sign_in/google_sign_in.dart';
+import 'campus_lock_service.dart';
+import 'campus_service.dart';
 
 class AuthService {
   final FirebaseAuth _auth = FirebaseAuth.instance;
@@ -126,24 +128,36 @@ class AuthService {
 
   Future<void> _saveUserToFirestore(User user) async {
     final DocumentReference userDoc =
-    _firestore.collection('users').doc(user.uid);
+        _firestore.collection('users').doc(user.uid);
     final DocumentSnapshot snapshot = await userDoc.get();
 
     if (!snapshot.exists) {
+      // Check if this email or phone previously deleted an account so they are
+      // locked back to their original campus.
+      final lock = await CampusLockService.findLockedCampus(
+        email: user.email,
+        phone: user.phoneNumber,
+      );
+
       await userDoc.set({
         'name': user.displayName ?? '',
         'email': user.email ?? '',
         'phone': user.phoneNumber ?? '',
-        'campus': '',
-        'campusId': '',
-        'district': '',
-        'state': '',
+        'campus': lock?.campus ?? '',
+        'campusId': lock?.campusId ?? '',
+        'district': lock?.district ?? '',
+        'state': lock?.state ?? '',
         'program': '',
         'department': '',
         'year': '',
+        'division': '',
         'photoUrl': user.photoURL ?? '',
         'createdAt': FieldValue.serverTimestamp(),
       });
+
+      if (lock != null && lock.campusId.isNotEmpty) {
+        await CampusService().syncCampusCountFromLiveUsers(lock.campusId);
+      }
     }
   }
 

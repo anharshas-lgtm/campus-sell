@@ -23,8 +23,8 @@ class ContactUsScreen extends StatelessWidget {
       scheme: 'mailto',
       path: 'anharshas@gmail.com',
       queryParameters: {
-        'subject': 'CampusSell Support',
-        'body': 'Hi CampusSell Team,\n\n',
+        'subject': 'CampuSova Support',
+        'body': 'Hi CampuSova Team,\n\n',
       },
     );
 

@@ -237,7 +237,7 @@ class _LoginScreenState extends State<LoginScreen> {
                 height: 100,
               ),
               const SizedBox(height: 20),
-              const Text('CampusSell',
+              const Text('CampuSova',
                   style: TextStyle(
                       fontSize: 32,
                       fontWeight: FontWeight.bold,

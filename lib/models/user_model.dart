@@ -12,6 +12,7 @@ class UserModel {
   final String program;
   final String department;
   final String year;
+  final String division;
   final String photoUrl;
   final DateTime? createdAt;
 
@@ -27,6 +28,7 @@ class UserModel {
     required this.program,
     required this.department,
     required this.year,
+    this.division = '',
     required this.photoUrl,
     this.createdAt,
   });
@@ -45,6 +47,7 @@ class UserModel {
       program: data['program'] ?? '',
       department: data['department'] ?? '',
       year: data['year'] ?? '',
+      division: data['division'] ?? '',
       photoUrl: data['photoUrl'] ?? '',
       createdAt: (data['createdAt'] as Timestamp?)?.toDate(),
     );
@@ -62,6 +65,7 @@ class UserModel {
       'program': program,
       'department': department,
       'year': year,
+      'division': division,
       'photoUrl': photoUrl,
     };
   }

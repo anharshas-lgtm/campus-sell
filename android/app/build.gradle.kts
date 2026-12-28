@@ -33,7 +33,7 @@ android {
 
     defaultConfig {
         applicationId = "com.company.campusmart"
-        minSdk = flutter.minSdkVersion
+        minSdk = maxOf(flutter.minSdkVersion, 24)
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
@@ -70,6 +70,8 @@ dependencies {
     // Firebase BoM for CampusSell backend services
     implementation(platform("com.google.firebase:firebase-bom:34.11.0"))
     implementation("com.google.firebase:firebase-analytics")
+    implementation("com.android.installreferrer:installreferrer:2.2")
+    implementation("com.google.mlkit:text-recognition:16.0.1")
 }
 
 flutter {

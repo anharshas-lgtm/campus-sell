@@ -12,6 +12,10 @@ class CloudinaryUrl {
   static const String _host = 'res.cloudinary.com';
   static const String _marker = '/image/upload/';
 
+  /// Tiny round user avatar (96x96 face-cropped, low bandwidth).
+  static String avatar(String url) =>
+      _apply(url, 'c_fill,w_96,h_96,g_face,q_auto:low,f_auto');
+
   /// Home grid cards (small, loads fast).
   static String thumb(String url) =>
       _apply(url, 'c_limit,w_500,q_auto,f_auto');

@@ -144,5 +144,24 @@ const int kMaxFileSizeBytes = 5 * 1024 * 1024; // 5 MB
 const int kMaxFileCount     = 3;
 
 // ── Groq model ─────────────────────────────────────────────────────────────────
-const String kGroqModel   = 'openai/gpt-oss-120b';
-const int    kGroqTimeout = 30; // seconds
+const String kGroqModel       = 'openai/gpt-oss-120b';
+const String kGroqVisionModel = 'qwen/qwen3.8-27b';
+const int    kGroqTimeout     = 30; // seconds
+
+// ── Academic profile options (shared across Profile, Onboarding & Targeting) ─
+const List<String> kPrograms = [
+  'BSc', 'MSc', 'BA', 'MA', 'BCom', 'MCom',
+  'BTech', 'MTech', 'BCA', 'MCA', 'MBA', 'PhD', 'Diploma', 'Other',
+];
+
+const List<String> kYears = [
+  '1st Year', '2nd Year', '3rd Year', '4th Year', '5th Year',
+];
+
+// ── Expired post greyscale filter (BT.709 luminance) ───────────────────────────
+const ColorFilter kGreyscaleColorFilter = ColorFilter.matrix(<double>[
+  0.2126, 0.7152, 0.0722, 0, 0,
+  0.2126, 0.7152, 0.0722, 0, 0,
+  0.2126, 0.7152, 0.0722, 0, 0,
+  0,      0,      0,      1, 0,
+]);

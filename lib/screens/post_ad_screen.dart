@@ -1,22 +1,15 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
 import '../services/ad_service.dart';
+import '../services/admob_service.dart';
+import '../services/user_service.dart';
 import '../models/ad_model.dart';
 import '../models/user_model.dart';
+import '../widgets/user_avatar_with_badge.dart';
 import 'main_screen.dart';
-
-const List<String> kPrograms = [
-  'UG', 'PG', 'BSc', 'MSc', 'BA', 'MA', 'BCom', 'MCom',
-  'BTech', 'MTech', 'BCA', 'MCA', 'MBA', 'PhD', 'Diploma', 'Other',
-];
-
-const List<String> kYears = [
-  '1st Year', '2nd Year', '3rd Year',
-  '4th Year', '5th Year',
-];
 
 InputDecoration _fieldDecoration({
   required String hint,
@@ -36,12 +29,15 @@ InputDecoration _fieldDecoration({
         fontStyle: FontStyle.italic),
     prefixIcon: Icon(icon, color: Colors.deepPurple, size: 20),
     filled: true,
-    fillColor: const Color(0xFFF8F8F8),
+    fillColor: Colors.white,
     contentPadding:
     const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
     border: OutlineInputBorder(
         borderRadius: BorderRadius.circular(12),
-        borderSide: BorderSide.none),
+        borderSide: BorderSide(color: Colors.grey.shade200)),
+    enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: BorderSide(color: Colors.grey.shade200)),
     focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(12),
         borderSide:
@@ -55,7 +51,8 @@ InputDecoration _fieldDecoration({
 
 class PostAdScreen extends StatefulWidget {
   final AdModel? editAd;
-  const PostAdScreen({super.key, this.editAd});
+  final VoidCallback? onBack;
+  const PostAdScreen({super.key, this.editAd, this.onBack});
 
   @override
   State<PostAdScreen> createState() => _PostAdScreenState();
@@ -75,6 +72,11 @@ class _PostAdScreenState extends State<PostAdScreen> {
   List<String> _existingImageUrls = [];
   bool _isPosting = false;
 
+  // Ad type: 'sell' | 'donate' | 'wanted'
+  String _adType = 'sell';
+  // Sub-type for sell & wanted: 'product' | 'service'
+  String _adSubType = 'product';
+
   bool get _isEditMode => widget.editAd != null;
   int get _totalImages =>
       _existingImageUrls.length + _newImageFiles.length;
@@ -86,9 +88,11 @@ class _PostAdScreenState extends State<PostAdScreen> {
       final ad = widget.editAd!;
       _titleController.text = ad.title;
       _descController.text = ad.description;
-      _priceController.text = ad.price.toStringAsFixed(0);
+      _priceController.text = ad.price > 0 ? ad.price.toStringAsFixed(0) : '';
       _contactController.text = ad.contactNumber;
       _existingImageUrls = List.from(ad.images);
+      _adType = ad.adType;
+      _adSubType = ad.adSubType.isNotEmpty ? ad.adSubType : 'product';
     }
   }
 
@@ -124,41 +128,45 @@ class _PostAdScreenState extends State<PostAdScreen> {
       final user = FirebaseAuth.instance.currentUser;
       if (user == null) throw Exception('Not logged in');
 
+      final effectiveSubType = _adType == 'donate' ? '' : _adSubType;
       if (_isEditMode) {
         await _adService.editAd(
           adId: widget.editAd!.id,
           title: _titleController.text,
           description: _descController.text,
-          price: double.tryParse(_priceController.text) ?? 0,
+          price: _adType == 'donate'
+              ? 0
+              : (double.tryParse(_priceController.text.trim()) ?? 0),
           contactNumber: _contactController.text,
           newImageFiles: _newImageFiles,
           existingImageUrls: _existingImageUrls,
           userId: user.uid,
+          adType: _adType,
+          adSubType: effectiveSubType,
         );
       } else {
         await _adService.postAd(
           title: _titleController.text,
           description: _descController.text,
-          price: double.tryParse(_priceController.text) ?? 0,
+          price: _adType == 'donate'
+              ? 0
+              : (double.tryParse(_priceController.text.trim()) ?? 0),
           contactNumber: _contactController.text,
           imageFiles: _newImageFiles,
           campusId: profile.campusId,
           campusName: profile.campus,
           userId: user.uid,
           userName: profile.name,
+          postedByPhotoUrl: profile.photoUrl,
           program: profile.program,
           department: profile.department,
           year: profile.year,
+          adType: _adType,
+          adSubType: effectiveSubType,
         );
       }
 
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text(_isEditMode
-              ? '✅ Ad updated successfully!'
-              : '✅ Ad posted successfully!'),
-          backgroundColor: Colors.green,
-        ));
         if (!_isEditMode) {
           _formKey.currentState!.reset();
           setState(() {
@@ -169,9 +177,19 @@ class _PostAdScreenState extends State<PostAdScreen> {
             _priceController.clear();
             _contactController.clear();
           });
-          // Switch to Sell tab after posting
-          MainScreen.tabNotifier.value = 1;
+          await AdMobService().showPostSuccessWithInterstitial(
+            context,
+            title: 'Ad Posted Successfully!',
+            message: 'Your listing is now live on Campus Mart.',
+          );
+          if (!mounted) return;
+          // Switch to Mart tab after posting & interstitial closes
+          MainScreen.tabNotifier.value = MainScreen.tabMart;
         } else {
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text('✅ Ad updated successfully!'),
+            backgroundColor: Colors.green,
+          ));
           Navigator.of(context).pop();
         }
       }
@@ -191,10 +209,22 @@ class _PostAdScreenState extends State<PostAdScreen> {
     final user = FirebaseAuth.instance.currentUser;
 
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: const Color(0xFFF5F5F5),
       appBar: AppBar(
         backgroundColor: Colors.white,
+        foregroundColor: Colors.black87,
+        surfaceTintColor: Colors.transparent,
         elevation: 0,
+        scrolledUnderElevation: 0,
+        systemOverlayStyle: SystemUiOverlayStyle.dark.copyWith(
+          statusBarColor: Colors.transparent,
+        ),
+        leading: widget.onBack != null
+            ? IconButton(
+                icon: const Icon(Icons.arrow_back),
+                onPressed: widget.onBack,
+              )
+            : null,
         title: Text(
           _isEditMode ? 'Edit Ad' : 'Post an Ad',
           style: const TextStyle(
@@ -203,23 +233,22 @@ class _PostAdScreenState extends State<PostAdScreen> {
         iconTheme: const IconThemeData(color: Colors.black87),
       ),
 
-      // ── Stream builder listens to profile in real-time ──────────────────
-      body: StreamBuilder<DocumentSnapshot>(
-        stream: FirebaseFirestore.instance
-            .collection('users')
-            .doc(user?.uid)
-            .snapshots(),
-        builder: (context, snapshot) {
+      // ── Uses shared UserService cache instead of opening a duplicate stream ─
+      body: ListenableBuilder(
+        listenable: Listenable.merge([
+          UserService().hasResolvedInitialSnapshot,
+          UserService().currentUserNotifier,
+        ]),
+        builder: (context, _) {
           // Loading
-          if (snapshot.connectionState == ConnectionState.waiting) {
+          if (user != null &&
+              !UserService().hasResolvedInitialSnapshot.value &&
+              UserService().currentUser == null) {
             return const Center(child: CircularProgressIndicator());
           }
 
-          // Build UserModel from live Firestore snapshot
-          UserModel? profile;
-          if (snapshot.hasData && snapshot.data!.exists) {
-            profile = UserModel.fromFirestore(snapshot.data!);
-          }
+          final UserModel? profile =
+              user == null ? null : UserService().currentUser;
 
           // Profile incomplete check from live data
           final profileIncomplete =
@@ -271,7 +300,7 @@ class _PostAdScreenState extends State<PostAdScreen> {
                             child: ElevatedButton.icon(
                               onPressed: () {
                                 // Switch to Profile tab instantly
-                                MainScreen.tabNotifier.value = 3;
+                                MainScreen.tabNotifier.value = 4;
                               },
                               style: ElevatedButton.styleFrom(
                                 backgroundColor:
@@ -305,47 +334,107 @@ class _PostAdScreenState extends State<PostAdScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
+                          if (profile != null) ...[
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 12, vertical: 10),
+                              decoration: BoxDecoration(
+                                color: Colors.white,
+                                borderRadius: BorderRadius.circular(14),
+                                border: Border.all(
+                                    color:
+                                        Colors.deepPurple.withOpacity(0.12)),
+                              ),
+                              child: Row(
+                                children: [
+                                  UserAvatarWithBadge(
+                                    uid: profile.id,
+                                    photoUrl: profile.photoUrl,
+                                    fallbackName: profile.name,
+                                    radius: 20,
+                                  ),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          'Posting as ${profile.name}',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            fontSize: 13.5,
+                                            fontWeight: FontWeight.w600,
+                                            color: Colors.black87,
+                                          ),
+                                        ),
+                                        if (profile.department.isNotEmpty)
+                                          Text(
+                                            [
+                                              profile.program,
+                                              profile.department,
+                                              profile.year,
+                                            ]
+                                                .where((s) => s.isNotEmpty)
+                                                .join(' • '),
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              fontSize: 11.5,
+                                              color: Colors.grey.shade600,
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(height: 16),
+                          ],
+                          _buildAdTypeSelector(),
+                          const SizedBox(height: 20),
                           _buildImageSection(),
                           const SizedBox(height: 24),
                           _formField(
                             controller: _titleController,
-                            hint: 'Title (e.g. Physics Textbook)',
+                            hint: 'Title (Optional — e.g. Physics Textbook)',
                             icon: Icons.title,
-                            validator: (v) =>
-                            v == null || v.trim().isEmpty
-                                ? 'Title is required'
-                                : null,
                           ),
                           _formField(
                             controller: _descController,
-                            hint: 'Describe the item...',
+                            hint: _adType == 'wanted'
+                                ? 'What are you looking for? (Optional)'
+                                : 'Describe the item or service... (Optional)',
                             icon: Icons.description_outlined,
                             maxLines: 4,
-                            validator: (v) =>
-                            v == null || v.trim().isEmpty
-                                ? 'Description is required'
-                                : null,
                           ),
-                          _formField(
-                            controller: _priceController,
-                            hint: 'Price (₹)',
-                            icon: Icons.currency_rupee,
-                            keyboardType: TextInputType.number,
-                            validator: (v) {
-                              if (v == null || v.trim().isEmpty)
-                                return 'Price is required';
-                              if (double.tryParse(v) == null)
-                                return 'Enter valid price';
-                              return null;
-                            },
-                          ),
+                          if (_adType != 'donate')
+                            _formField(
+                              controller: _priceController,
+                              hint: _adType == 'wanted'
+                                  ? 'Budget / Offer Price (₹) *'
+                                  : 'Price (₹) *',
+                              icon: Icons.currency_rupee,
+                              keyboardType: TextInputType.number,
+                              validator: (v) {
+                                if (v == null || v.trim().isEmpty) {
+                                  return 'Price is required';
+                                }
+                                if (double.tryParse(v.trim()) == null) {
+                                  return 'Enter valid price';
+                                }
+                                return null;
+                              },
+                            ),
                           _formField(
                             controller: _contactController,
-                            hint: 'WhatsApp / Contact Number',
+                            hint: 'WhatsApp / Contact Number *',
                             icon: Icons.phone_outlined,
                             keyboardType: TextInputType.phone,
                             helperText:
-                            'This number will be used by buyers to contact you.',
+                            'Required — used by campus members to contact you.',
                             validator: (v) {
                               if (v == null || v.trim().isEmpty)
                                 return 'Contact number is required';
@@ -399,40 +488,184 @@ class _PostAdScreenState extends State<PostAdScreen> {
     );
   }
 
-  Widget _buildImageSection() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(children: [
-          const Text('Photos',
-              style: TextStyle(
-                  fontSize: 15, fontWeight: FontWeight.w600)),
-          const SizedBox(width: 8),
-          Text('(Optional · $_totalImages/3)',
-              style: TextStyle(
-                  fontSize: 13, color: Colors.grey.shade500)),
-        ]),
-        const SizedBox(height: 12),
-        SizedBox(
-          height: 110,
-          child: ListView(
-            scrollDirection: Axis.horizontal,
-            children: [
-              ..._existingImageUrls.asMap().entries.map((e) =>
-                  _imageTile(
-                      child:
-                      Image.network(e.value, fit: BoxFit.cover),
-                      onRemove: () => setState(() =>
-                          _existingImageUrls.removeAt(e.key)))),
-              ..._newImageFiles.asMap().entries.map((e) => _imageTile(
-                  child: Image.file(e.value, fit: BoxFit.cover),
-                  onRemove: () =>
-                      setState(() => _newImageFiles.removeAt(e.key)))),
-              if (_totalImages < 3) _addPhotoButton(),
-            ],
+  Widget _buildAdTypeSelector() {
+    final types = [
+      ('sell', 'Sell', Icons.sell_outlined, Colors.deepPurple),
+      ('donate', 'Donate', Icons.volunteer_activism_outlined, Colors.green),
+      ('wanted', 'Wanted', Icons.search, Colors.orange),
+    ];
+    final activeColor = _adType == 'donate'
+        ? Colors.green
+        : _adType == 'wanted'
+            ? Colors.orange
+            : Colors.deepPurple;
+
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: Colors.grey.shade200),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Post Type',
+            style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: types.asMap().entries.map((entry) {
+              final idx = entry.key;
+              final t = entry.value;
+              final isSelected = _adType == t.$1;
+              return Expanded(
+                child: GestureDetector(
+                  onTap: () => setState(() => _adType = t.$1),
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 180),
+                    margin: EdgeInsets.only(right: idx < types.length - 1 ? 8 : 0),
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    decoration: BoxDecoration(
+                      color: isSelected ? t.$4 : const Color(0xFFF7F7FA),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: isSelected ? t.$4 : Colors.grey.shade300,
+                        width: isSelected ? 1.5 : 1,
+                      ),
+                    ),
+                    child: Column(
+                      children: [
+                        Icon(t.$3,
+                            size: 20,
+                            color: isSelected ? Colors.white : t.$4),
+                        const SizedBox(height: 4),
+                        Text(
+                          t.$2,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: isSelected ? Colors.white : Colors.black87,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            }).toList(),
+          ),
+          if (_adType == 'sell' || _adType == 'wanted') ...[
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: _subTypeChip(
+                    value: 'product',
+                    label: 'Product',
+                    icon: Icons.inventory_2_outlined,
+                    activeColor: activeColor,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: _subTypeChip(
+                    value: 'service',
+                    label: 'Service',
+                    icon: Icons.handyman_outlined,
+                    activeColor: activeColor,
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _subTypeChip({
+    required String value,
+    required String label,
+    required IconData icon,
+    required Color activeColor,
+  }) {
+    final selected = _adSubType == value;
+    return GestureDetector(
+      onTap: () => setState(() => _adSubType = value),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 150),
+        padding: const EdgeInsets.symmetric(vertical: 9),
+        decoration: BoxDecoration(
+          color: selected ? activeColor.withOpacity(0.12) : const Color(0xFFF7F7FA),
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(
+            color: selected ? activeColor : Colors.grey.shade300,
+            width: selected ? 1.4 : 1,
           ),
         ),
-      ],
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(icon, size: 16, color: selected ? activeColor : Colors.grey.shade600),
+            const SizedBox(width: 6),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                color: selected ? activeColor : Colors.black87,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildImageSection() {
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: Colors.grey.shade200),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(children: [
+            const Text('Photos',
+                style: TextStyle(
+                    fontSize: 13.5, fontWeight: FontWeight.w600)),
+            const SizedBox(width: 8),
+            Text('(Optional · $_totalImages/3)',
+                style: TextStyle(
+                    fontSize: 12.5, color: Colors.grey.shade500)),
+          ]),
+          const SizedBox(height: 10),
+          SizedBox(
+            height: 104,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              children: [
+                ..._existingImageUrls.asMap().entries.map((e) =>
+                    _imageTile(
+                        child:
+                        Image.network(e.value, fit: BoxFit.cover),
+                        onRemove: () => setState(() =>
+                            _existingImageUrls.removeAt(e.key)))),
+                ..._newImageFiles.asMap().entries.map((e) => _imageTile(
+                    child: Image.file(e.value, fit: BoxFit.cover),
+                    onRemove: () =>
+                        setState(() => _newImageFiles.removeAt(e.key)))),
+                if (_totalImages < 3) _addPhotoButton(),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 

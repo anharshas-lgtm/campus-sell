@@ -1,17 +1,26 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'firebase_options.dart';
 import 'screens/login_screen.dart';
 import 'screens/campus_selection_screen.dart';
+import 'screens/complete_profile_screen.dart';
 import 'screens/main_screen.dart';
+import 'screens/update_required_screen.dart';
+import 'screens/utils/my_campus_screen.dart';
 import 'services/auth_service.dart';
+import 'services/admob_service.dart';
+import 'services/campus_lock_service.dart';
+import 'services/campus_service.dart';
+import 'services/deep_link_service.dart';
+import 'services/department_service.dart';
 import 'services/notification_service.dart';
 import 'services/admin_service.dart';
+import 'services/remote_config_service.dart';
+import 'services/user_service.dart';
 import 'config/groq_config.dart';
+import 'widgets/app_install_banner.dart'; // adjust path to where the file lives
 
 // ── MUST be top-level function — handles background messages ──────────────────
 @pragma('vm:entry-point')
@@ -36,13 +45,16 @@ Future<void> main() async {
   FirebaseMessaging.onBackgroundMessage(
       firebaseMessagingBackgroundHandler);
 
-  // ── Initialize notification service ──────────────────────────────────────
+  // ── Initialize notification & deep-link services ──────────────────────────
   await NotificationService().init();
+  await DeepLinkService().init();
+  await AdMobService().init();
 
-  // ── Initialize Campus Board Remote Config & Admin list ───────────────────
+  // ── Initialize Remote Config (update gate + Groq key) & Admin roles ─────
+  await RemoteConfigService.init();
   await Future.wait([
     GroqConfig.init(),
-    AdminService.loadAdmins(),
+    AdminService.init(),
   ]);
 
   runApp(const MyApp());
@@ -57,7 +69,6 @@ class MyApp extends StatefulWidget {
 }
 
 class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
-
   @override
   void initState() {
     super.initState();
@@ -70,11 +81,20 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
     super.dispose();
   }
 
-  // ── Re-subscribe when app comes back to foreground ────────────────────────
+  // ── Re-subscribe & check update gate when app comes back to foreground ─────
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) async {
     if (state == AppLifecycleState.resumed) {
+      await _checkMandatoryUpdateOnResume();
       await _resubscribeIfNeeded();
+    }
+  }
+
+  Future<void> _checkMandatoryUpdateOnResume() async {
+    final wasRequired = RemoteConfigService.isUpdateRequired;
+    await RemoteConfigService.refresh();
+    if (mounted && RemoteConfigService.isUpdateRequired != wasRequired) {
+      setState(() {});
     }
   }
 
@@ -83,15 +103,10 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
       final user = FirebaseAuth.instance.currentUser;
       if (user == null) return;
 
-      final doc = await FirebaseFirestore.instance
-          .collection('users')
-          .doc(user.uid)
-          .get();
+      final data = await UserService().getCurrentUserDataOnce(user.uid);
+      if (data == null) return;
 
-      if (!doc.exists) return;
-
-      final data = doc.data() as Map<String, dynamic>?;
-      final campusId = data?['campusId']?.toString().trim() ?? '';
+      final campusId = data['campusId']?.toString().trim() ?? '';
 
       if (campusId.isNotEmpty) {
         await NotificationService().subscribeToCampus(campusId);
@@ -104,19 +119,27 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'CampusSell',
+      title: 'CampuSova',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
-        colorScheme:
-        ColorScheme.fromSeed(seedColor: Colors.deepPurple),
+        colorScheme: ColorScheme.fromSeed(seedColor: Colors.deepPurple),
         useMaterial3: true,
       ),
-      home: const AuthWrapper(),
+      // ── Install banner above every screen (Android web only) ─────────────
+      builder: (context, child) =>
+          AppInstallBanner(child: child ?? const SizedBox.shrink()),
+      home: RemoteConfigService.isUpdateRequired
+          ? UpdateRequiredScreen(
+        onCheckPassed: () {
+          if (mounted) setState(() {});
+        },
+      )
+          : const AuthWrapper(),
     );
   }
 }
 
-// ── Auth Wrapper ──────────────────────────────────────────────────────────────
+// ── AuthWrapper: login → campus → profile → main ─────────────────────────────
 class AuthWrapper extends StatelessWidget {
   const AuthWrapper({super.key});
 
@@ -130,49 +153,93 @@ class AuthWrapper extends StatelessWidget {
         }
 
         if (!authSnapshot.hasData || authSnapshot.data == null) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (FirebaseAuth.instance.currentUser == null) {
+              UserService().clearSession();
+              DepartmentService.clearCache();
+              CampusService.clearCache();
+              MyCampusScreen.clearCache();
+            }
+          });
           return const LoginScreen();
         }
 
-        return StreamBuilder<DocumentSnapshot>(
-          stream: FirebaseFirestore.instance
-              .collection('users')
-              .doc(authSnapshot.data!.uid)
-              .snapshots(),
-          builder: (context, userSnapshot) {
-            if (userSnapshot.connectionState ==
-                ConnectionState.waiting) {
+        final signedInUser = authSnapshot.data!;
+        final uid = signedInUser.uid;
+        if (UserService().boundUid != uid) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (FirebaseAuth.instance.currentUser?.uid == uid) {
+              UserService().bindCurrentUser(uid);
+            }
+          });
+        }
+
+        return ValueListenableBuilder<bool>(
+          valueListenable: UserService().hasResolvedInitialSnapshot,
+          builder: (context, resolved, _) {
+            if (!resolved || UserService().boundUid != uid) {
               return const _LoadingScreen();
             }
 
-            if (!userSnapshot.hasData ||
-                !userSnapshot.data!.exists) {
-              return const _LoadingScreen();
-            }
+            return ValueListenableBuilder<Map<String, dynamic>?>(
+              valueListenable: UserService().currentUserDataNotifier,
+              builder: (context, data, _) {
+                if (data == null) {
+                  return const _LoadingScreen();
+                }
 
-            final data = userSnapshot.data!.data()
-            as Map<String, dynamic>?;
-            final campus =
-                data?['campus']?.toString().trim() ?? '';
-            final campusId =
-                data?['campusId']?.toString().trim() ?? '';
+                final campus = data['campus']?.toString().trim() ?? '';
+                final campusId = data['campusId']?.toString().trim() ?? '';
 
-            if (campus.isEmpty) {
-              return const CampusSelectionScreen();
-            }
+                if (campus.isEmpty) {
+                  return ValueListenableBuilder<String?>(
+                    valueListenable: DeepLinkService().pendingCampusIdNotifier,
+                    builder: (context, invitedCampusId, _) {
+                      return _CampusAutoResolver(
+                        user: signedInUser,
+                        invitedCampusId: invitedCampusId,
+                      );
+                    },
+                  );
+                }
 
-            // ── Subscribe to FCM topic after token is confirmed ────
-            if (campusId.isNotEmpty) {
-              FirebaseMessaging.instance
-                  .getToken()
-                  .then((token) {
-                if (token != null) {
-                  debugPrint('✅ FCM Token confirmed, subscribing...');
+                // Clear any leftover invite id once the user already has a campus.
+                if (DeepLinkService().pendingCampusIdNotifier.value != null) {
+                  DeepLinkService().clearPendingCampusInvite();
+                }
+
+                // ── Subscribe to FCM topics (deduplicated inside NotificationService) ──
+                if (campusId.isNotEmpty) {
                   NotificationService().subscribeToCampus(campusId);
                 }
-              });
-            }
 
-            return const MainScreen();
+                final name = data['name']?.toString().trim() ?? '';
+                final program = data['program']?.toString().trim() ?? '';
+                final department = data['department']?.toString().trim() ?? '';
+                final year = data['year']?.toString().trim() ?? '';
+                final division = data['division']?.toString().trim() ?? '';
+
+                if (name.isEmpty ||
+                    program.isEmpty ||
+                    department.isEmpty ||
+                    year.isEmpty) {
+                  return CompleteProfileScreen(
+                    userId: uid,
+                    campusId: campusId,
+                    campusName: campus,
+                    initialName: name.isNotEmpty
+                        ? name
+                        : (signedInUser.displayName ?? ''),
+                    initialProgram: program,
+                    initialDepartment: department,
+                    initialYear: year,
+                    initialDivision: division,
+                  );
+                }
+
+                return const MainScreen();
+              },
+            );
           },
         );
       },
@@ -188,5 +255,107 @@ class _LoadingScreen extends StatelessWidget {
     return const Scaffold(
       body: Center(child: CircularProgressIndicator()),
     );
+  }
+}
+
+/// Checks anti-scam deleted-account campus locks first, then pending invite
+/// deep links/Play Store referral links; otherwise shows CampusSelectionScreen.
+class _CampusAutoResolver extends StatefulWidget {
+  final User user;
+  final String? invitedCampusId;
+
+  const _CampusAutoResolver({
+    required this.user,
+    required this.invitedCampusId,
+  });
+
+  @override
+  State<_CampusAutoResolver> createState() => _CampusAutoResolverState();
+}
+
+class _CampusAutoResolverState extends State<_CampusAutoResolver> {
+  bool _checking = true;
+  String? _resolvedInviteId;
+
+  @override
+  void initState() {
+    super.initState();
+    _resolve();
+  }
+
+  @override
+  void didUpdateWidget(covariant _CampusAutoResolver oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.invitedCampusId != widget.invitedCampusId && !_checking) {
+      _resolve();
+    }
+  }
+
+  Future<void> _resolve() async {
+    setState(() => _checking = true);
+    try {
+      // Priority 1: Restore deleted account's original campus (stops campus-hopping)
+      final lock = await CampusLockService.findLockedCampus(
+        email: widget.user.email,
+        phone: widget.user.phoneNumber,
+      );
+      if (lock != null && lock.campusId.isNotEmpty) {
+        final campus = await CampusService().getCampusById(lock.campusId);
+        if (campus != null) {
+          await CampusService().updateUserCampus(
+            userId: widget.user.uid,
+            campus: campus,
+          );
+          await NotificationService().subscribeToCampus(campus.id, force: true);
+          await DeepLinkService().clearPendingCampusInvite();
+          return;
+        }
+      }
+
+      // Priority 2: Deep link / Play Store referral invite campus
+      final inviteId = widget.invitedCampusId?.trim() ?? '';
+      if (inviteId.isNotEmpty) {
+        _resolvedInviteId = inviteId;
+        final campus = await CampusService().getCampusById(inviteId);
+        if (campus != null) {
+          await CampusService().updateUserCampus(
+            userId: widget.user.uid,
+            campus: campus,
+          );
+          await NotificationService().subscribeToCampus(campus.id, force: true);
+          await DeepLinkService().clearPendingCampusInvite();
+          return;
+        }
+        await DeepLinkService().clearPendingCampusInvite();
+      }
+    } catch (_) {}
+
+    if (mounted) {
+      setState(() => _checking = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_checking) {
+      return Scaffold(
+        body: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const CircularProgressIndicator(color: Colors.deepPurple),
+              const SizedBox(height: 14),
+              Text(
+                _resolvedInviteId != null
+                    ? 'Joining invited campus…'
+                    : 'Checking campus account…',
+                style: const TextStyle(fontSize: 14, color: Colors.black54),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+    return const CampusSelectionScreen();
   }
 }

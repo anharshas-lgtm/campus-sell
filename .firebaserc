@@ -1,5 +1,17 @@
 {
   "projects": {
-    "default": "campusmart-a9735"
-  }
+    "default": "campusmart-a9735",
+    "tools": "campustools-67b91",
+    "campusova": "campusmart-a9735"
+  },
+  "targets": {
+    "campusmart-a9735": {
+      "hosting": {
+        "app": [
+          "campusmart-a9735"
+        ]
+      }
+    }
+  },
+  "etags": {}
 }

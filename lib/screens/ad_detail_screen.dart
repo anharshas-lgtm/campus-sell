@@ -2,9 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:timeago/timeago.dart' as timeago;
 import 'package:url_launcher/url_launcher.dart';
 import '../models/ad_model.dart';
+import '../services/share_service.dart';
 import '../utils/cloudinary_url.dart';
+import '../widgets/user_avatar_with_badge.dart';
 
 class AdDetailScreen extends StatefulWidget {
   final AdModel ad;
@@ -219,6 +222,11 @@ class _AdDetailScreenState extends State<AdDetailScreen> {
   @override
   Widget build(BuildContext context) {
     final ad = widget.ad;
+    final typeColor = ad.adType == 'donate'
+        ? Colors.green
+        : ad.adType == 'wanted'
+            ? Colors.orange
+            : Colors.deepPurple;
 
     return Scaffold(
       backgroundColor: Colors.white,
@@ -226,9 +234,15 @@ class _AdDetailScreenState extends State<AdDetailScreen> {
         backgroundColor: Colors.white,
         elevation: 0,
         iconTheme: const IconThemeData(color: Colors.black87),
-        // ── No actions — flag removed from AppBar ─────────────────────
+        actions: [
+          IconButton(
+            tooltip: 'Share Ad',
+            icon: const Icon(Icons.share_outlined, color: Colors.deepPurple),
+            onPressed: () => ShareService.shareAd(ad),
+          ),
+        ],
         title: Text(
-          ad.title,
+          ad.displayTitle,
           style: const TextStyle(
               color: Colors.black87,
               fontWeight: FontWeight.w600,
@@ -245,12 +259,31 @@ class _AdDetailScreenState extends State<AdDetailScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  // Ad type tag
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 10, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: typeColor.withOpacity(0.12),
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(color: typeColor.withOpacity(0.35)),
+                    ),
+                    child: Text(
+                      ad.displayTypeLabel,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                        color: typeColor,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
                   // Title + Price
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Expanded(
-                        child: Text(ad.title,
+                        child: Text(ad.displayTitle,
                             style: const TextStyle(
                                 fontSize: 22,
                                 fontWeight: FontWeight.bold,
@@ -261,11 +294,11 @@ class _AdDetailScreenState extends State<AdDetailScreen> {
                         padding: const EdgeInsets.symmetric(
                             horizontal: 14, vertical: 8),
                         decoration: BoxDecoration(
-                          color: Colors.deepPurple,
+                          color: typeColor,
                           borderRadius: BorderRadius.circular(20),
                         ),
                         child: Text(
-                          '₹${ad.price.toStringAsFixed(0)}',
+                          ad.displayPrice,
                           style: const TextStyle(
                               color: Colors.white,
                               fontWeight: FontWeight.bold,
@@ -277,18 +310,20 @@ class _AdDetailScreenState extends State<AdDetailScreen> {
                   const SizedBox(height: 16),
 
                   // Description
-                  const Text('Description',
-                      style: TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w600,
-                          color: Colors.black87)),
-                  const SizedBox(height: 8),
-                  Text(ad.description,
-                      style: TextStyle(
-                          fontSize: 14,
-                          color: Colors.grey.shade700,
-                          height: 1.5)),
-                  const SizedBox(height: 20),
+                  if (ad.description.trim().isNotEmpty) ...[
+                    const Text('Description',
+                        style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w600,
+                            color: Colors.black87)),
+                    const SizedBox(height: 8),
+                    Text(ad.description.trim(),
+                        style: TextStyle(
+                            fontSize: 14,
+                            color: Colors.grey.shade700,
+                            height: 1.5)),
+                    const SizedBox(height: 20),
+                  ],
 
                   // Poster card
                   _buildPosterCard(ad),
@@ -330,8 +365,13 @@ class _AdDetailScreenState extends State<AdDetailScreen> {
                       ),
                       icon: const Icon(Icons.call,
                           color: Colors.deepPurple, size: 20),
-                      label: const Text('Call Seller',
-                          style: TextStyle(
+                      label: Text(
+                          ad.adType == 'wanted'
+                              ? 'Call Poster'
+                              : ad.adType == 'donate'
+                                  ? 'Call Donor'
+                                  : 'Call Seller',
+                          style: const TextStyle(
                               fontSize: 15,
                               fontWeight: FontWeight.w600,
                               color: Colors.deepPurple)),
@@ -364,79 +404,74 @@ class _AdDetailScreenState extends State<AdDetailScreen> {
   Widget _buildPosterCard(AdModel ad) {
     final List<String> parts = [];
     if (ad.postedByProgram.isNotEmpty) parts.add(ad.postedByProgram);
-    if (ad.postedByDepartment.isNotEmpty)
+    if (ad.postedByDepartment.isNotEmpty) {
       parts.add(ad.postedByDepartment);
+    }
     if (ad.postedByYear.isNotEmpty) parts.add(ad.postedByYear);
     final academicInfo = parts.join(' · ');
 
     return Container(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: const Color(0xFFF8F5FF),
         borderRadius: BorderRadius.circular(14),
-        border:
-        Border.all(color: Colors.deepPurple.withOpacity(0.15)),
+        border: Border.all(color: Colors.deepPurple.withOpacity(0.15)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text('Posted by',
-              style: TextStyle(
-                  fontSize: 12,
-                  color: Colors.grey,
-                  fontWeight: FontWeight.w500)),
-          const SizedBox(height: 10),
+          const Text(
+            'POSTED BY',
+            style: TextStyle(
+              fontSize: 10.5,
+              fontWeight: FontWeight.bold,
+              color: Colors.deepPurple,
+              letterSpacing: 0.6,
+            ),
+          ),
+          const SizedBox(height: 8),
           Row(
             children: [
-              CircleAvatar(
-                backgroundColor: Colors.deepPurple.shade100,
-                radius: 26,
-                child: Text(
-                  ad.postedByName.isNotEmpty
-                      ? ad.postedByName[0].toUpperCase()
-                      : '?',
-                  style: const TextStyle(
-                      fontSize: 22,
-                      fontWeight: FontWeight.bold,
-                      color: Colors.deepPurple),
-                ),
+              UserAvatarWithBadge(
+                uid: ad.postedBy,
+                photoUrl: ad.postedByPhotoUrl,
+                fallbackName: ad.postedByName,
+                radius: 24,
               ),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(ad.postedByName,
-                        style: const TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.bold)),
+                    Text(
+                      ad.postedByName,
+                      style: const TextStyle(
+                          fontSize: 15, fontWeight: FontWeight.w700),
+                    ),
                     if (academicInfo.isNotEmpty) ...[
-                      const SizedBox(height: 3),
-                      Row(children: [
-                        const Icon(Icons.school_outlined,
-                            size: 13, color: Colors.deepPurple),
-                        const SizedBox(width: 4),
-                        Expanded(
-                          child: Text(academicInfo,
-                              style: TextStyle(
-                                  fontSize: 13,
-                                  color: Colors.grey.shade700,
-                                  fontWeight: FontWeight.w500)),
-                        ),
-                      ]),
-                    ],
-                    const SizedBox(height: 3),
-                    Row(children: [
-                      const Icon(Icons.location_on_outlined,
-                          size: 13, color: Colors.grey),
-                      const SizedBox(width: 4),
-                      Expanded(
-                        child: Text(ad.campusName,
-                            style: TextStyle(
-                                fontSize: 12,
-                                color: Colors.grey.shade500)),
+                      const SizedBox(height: 2),
+                      Text(
+                        academicInfo,
+                        style: const TextStyle(
+                            fontSize: 12.5, color: Colors.black54),
                       ),
-                    ]),
+                    ],
+                    if (ad.campusName.isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        ad.campusName,
+                        style: TextStyle(
+                            fontSize: 11.5, color: Colors.grey.shade600),
+                      ),
+                    ],
+                    if (ad.postedAt != null) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        timeago.format(ad.postedAt!),
+                        style: const TextStyle(
+                            fontSize: 11, color: Colors.black38),
+                      ),
+                    ],
                   ],
                 ),
               ),
